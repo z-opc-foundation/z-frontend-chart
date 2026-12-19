@@ -1,0 +1,22 @@
+node_modules/
+dist/
+coverage/
+playground/dist/
+*.tsbuildinfo
+.DS_Store
+npm-debug.log*
+.vite/
+
+# ============ 临时/运行态产物 (002_项目文档收口规范: 一律写仓内 .cache/) ============
+/.cache/
+**/__pycache__/
+*.pyc
+
+# npm pack 产物（发版用，不入库）
+*.tgz
+
+# ============ vite 构建旧产物（沙箱删除闸 ⇒ 只移不删，遗留带时间戳的兄弟目录） ============
+dist.stale-*/
+**/dist.stale-*/
+dist.bak-*/
+**/dist.bak-*/
