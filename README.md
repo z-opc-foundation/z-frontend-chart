@@ -38,7 +38,7 @@ z-frontend-chart/
 │   │   ├── model.ts          # ECharts 宽松 option → 归一模型（14 类 series、双轴、标记线/点、dataZoom）
 │   │   ├── layout.ts         # 纯函数像素布局（直角/横向/双轴/环形/玫瑰）+ 命中测试 + 图块分派
 │   │   ├── specialLayouts.ts # 特殊图纯几何：雷达/仪表盘/漏斗/热力/K 线/箱线/关系/树/矩形树/桑基
-│   │   ├── paint.ts          # Canvas 2D 绘制（19 种图型）+ tooltip 模型
+│   │   ├── paint.ts          # Canvas 2D 绘制（14 类图型）+ tooltip 模型
 │   │   └── palette.ts        # 默认 8 色调色板（与 antd 主色对齐）
 │   ├── react/
 │   │   ├── VizChart.tsx      # React 组件（ResizeObserver / DPR / DOM tooltip / 无 2D 降级）
@@ -74,6 +74,6 @@ curl -s -o /dev/null -w "%{http_code}\n" https://registry.npmjs.org/@yuku123/z-f
 
 ## 边界
 
-- 自研引擎支持 19 种图型：直角坐标（折线 / 柱 / 横向柱 / 散点，堆叠、平滑、面积、双 y 轴、对数轴、标记线/点、dataZoom）、饼/环形/玫瑰、雷达、仪表盘、漏斗、热力、K 线、箱线、关系（circular/force/none）、树（TB/LR）、矩形树、桑基；自定义配色与 DOM tooltip，不做 3D、地图、地理坐标系。
+- 自研引擎支持 14 类图型（+ 玫瑰 / 双轴 / 横向 / 对数轴 / 标记线 / dataZoom 等组合能力）：直角坐标（折线 / 柱 / 横向柱 / 散点，堆叠、平滑、面积、双 y 轴、对数轴、标记线/点、dataZoom）、饼/环形/玫瑰、雷达、仪表盘、漏斗、热力、K 线、箱线、关系（circular/force/none）、树（TB/LR）、矩形树、桑基；自定义配色与 DOM tooltip，不做 3D、地图、地理坐标系。
 - `echarts` 只是 `./echarts` 路径的可选 peer；只用 `./react` 的消费方无需安装 echarts。
 - 本包不含业务语义，只吃宽松 `ChartOption`（视觉决策由前端定，元信息 `_` 前缀键统一剥离）。
