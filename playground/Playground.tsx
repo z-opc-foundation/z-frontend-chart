@@ -249,6 +249,34 @@ const sankey: ChartOption = {
   ],
 }
 
+const sunburst: ChartOption = {
+  series: [
+    {
+      type: 'sunburst',
+      name: '层级',
+      data: [
+        { name: '产品', children: [{ name: 'A', value: 3 }, { name: 'B', value: 1 }] },
+        { name: '技术', children: [{ name: 'C', value: 2 }, { name: 'D', value: 2 }] },
+      ],
+    },
+  ],
+}
+
+const themeRiver: ChartOption = {
+  xAxis: ['2008', '2009', '2010', '2011', '2012'],
+  series: [
+    {
+      type: 'themeRiver',
+      name: '流',
+      data: [
+        [0, 1, 'A'], [1, 2, 'A'], [2, 3, 'A'], [3, 2, 'A'], [4, 3, 'A'],
+        [0, 2, 'B'], [1, 1, 'B'], [2, 2, 'B'], [3, 3, 'B'], [4, 1, 'B'],
+        [0, 1, 'C'], [1, 2, 'C'], [2, 1, 'C'], [3, 2, 'C'], [4, 2, 'C'],
+      ],
+    },
+  ],
+}
+
 const all: Array<{ option: ChartOption; label: string }> = [
   { option: bar, label: '柱状图' },
   { option: line, label: '折线图（平滑+面积）' },
@@ -269,6 +297,8 @@ const all: Array<{ option: ChartOption; label: string }> = [
   { option: tree, label: '树图' },
   { option: treemap, label: '矩形树图' },
   { option: sankey, label: '桑基图' },
+  { option: sunburst, label: '旭日图' },
+  { option: themeRiver, label: '主题河流' },
 ]
 
 export function Playground() {

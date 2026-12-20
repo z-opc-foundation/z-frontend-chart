@@ -1,6 +1,7 @@
 import { formatTick, niceScale } from './scale'
 import type { NiceScale } from './scale'
-import { seriesColor, type VizSeries, type VizModel } from './model'
+import { seriesColor, type VizSeries, type VizSeriesPoint, type VizModel } from './model'
+import { arcPath } from './layout'
 
 /** 特殊图表的纯几何布局（零 DOM、零框架）：雷达 / 仪表盘 / 漏斗 / 热力 / K 线 / 箱线 / 关系 / 树 / 矩形树 / 桑基。 */
 
@@ -848,4 +849,146 @@ export function primarySeriesType(model: VizModel): VizSeries['type'] | null {
   // 同一 option 混排时，取第一个非 pie 的系列；纯 pie 返回 pie
   const first = model.series[0]!
   return first.type
+}
+
+export interface SunburstSlice {
+  name: string
+  value: number
+  depth: number
+  startAngle: number
+  endAngle: number
+  innerRadius: number
+  outerRadius: number
+  color: string
+  path: Pt[]
+}
+
+export interface SunburstLayout {
+  cx: number
+  cy: number
+  rings: number
+  slices: SunburstSlice[]
+}
+
+/** 旭日图：层级环带从 -90° 顺时针，按子节点值比例分配角度与内外半径。 */
+export function sunburstLayout(model: VizModel, cx: number, cy: number, maxRadius: number, minRadius: number): SunburstLayout {
+  const s = model.series.find((it) => it.type === 'sunburst')
+  const slices: SunburstSlice[] = []
+  if (!s) return { cx, cy, rings: 0, slices }
+  const ringGap = 2
+  const sum = (node: { value: number; children: Array<{ value?: number; children: unknown[] }> }): number => {
+    if (node.children.length === 0) return Math.max(0, node.value)
+    return node.children.reduce((acc, c) => acc + sum(c as never), 0)
+  }
+  let maxDepth = 0
+  const measure = (node: { children: unknown[] }, d: number): void => {
+    maxDepth = Math.max(maxDepth, d)
+    for (const c of node.children) measure(c as { children: unknown[] }, d + 1)
+  }
+  for (const n of s.sunburst) measure(n, 1)
+  const rings = Math.max(1, maxDepth)
+  const ringW = (maxRadius - minRadius) / rings
+  const walk = (
+    nodes: Array<{ name: string; value: number; children: Array<{ name: string; value: number; children: unknown[] }> }>,
+    depth: number,
+    start: number,
+    sweep: number,
+  ): void => {
+    let cursor = start
+    nodes.forEach((node, i) => {
+      const v = sum(node)
+      if (v <= 0) return
+      const frac = v / Math.max(1e-9, sweepTotal(nodes))
+      const a0 = cursor
+      const a1 = cursor + sweep * frac
+      const r0 = minRadius + (depth - 1) * ringW + ringGap
+      const r1 = minRadius + depth * ringW - ringGap
+      const color = depth === 1
+        ? (model.palette[i % model.palette.length] ?? '#1677ff')
+        : adjustColor(model.palette[(rootIndex(nodes, node) ?? 0) % model.palette.length] ?? '#1677ff', 0.12 * (depth - 1))
+      slices.push({
+        name: node.name,
+        value: v,
+        depth,
+        startAngle: a0,
+        endAngle: a1,
+        innerRadius: r0,
+        outerRadius: r1,
+        color,
+        path: arcPath(cx, cy, r1, Math.max(0, r0), a0, a1),
+      })
+      if (node.children.length > 0) walk(node.children as never, depth + 1, a0, a1 - a0)
+      cursor = a1
+    })
+  }
+  // sweepTotal 在 walk 里按「当前层所有节点合计」算占比（每层独立闭合 360°）
+  const sweepTotal = (nodes: Array<{ value: number; children: Array<{ value?: number; children: unknown[] }> }>): number =>
+    nodes.reduce((acc, n) => acc + sum(n as never), 0)
+  const rootIndex = (nodes: unknown[], node: unknown): number => {
+    const idx = nodes.indexOf(node)
+    return idx >= 0 ? idx : 0
+  }
+  walk(s.sunburst as never, 1, -Math.PI / 2, Math.PI * 2)
+  return { cx, cy, rings, slices }
+}
+
+export interface ThemeRiverLayout {
+  plot: { left: number; top: number; width: number; height: number; bottom: number; right: number }
+  xLabels: Array<{ x: number; label: string }>
+  yTicks: Array<{ y: number; label: string }>
+  streams: Array<{ name: string; color: string; upper: Pt[]; lower: Pt[] }>
+  layers: Array<{ name: string; color: string; path: Pt[] }>
+}
+
+/** 主题河流：堆叠流图，按 x 对齐的上下边界多边形。 */
+export function themeRiverLayout(
+  model: VizModel,
+  left: number,
+  top: number,
+  width: number,
+  height: number,
+  xLabelsRaw: string[],
+): ThemeRiverLayout {
+  const s = model.series.find((it) => it.type === 'themeRiver')
+  const plot = { left, top, width, height, bottom: top + height, right: left + width }
+  if (!s) return { plot, xLabels: [], yTicks: [], streams: [], layers: [] }
+  const themes = s.riverThemes
+  const xsAll: number[] = []
+  for (const t of themes) for (const p of t.points) xsAll.push(p.x)
+  const xmin = Math.min(0, ...xsAll)
+  const xmax = Math.max(1, ...xsAll)
+  const xCount = Math.max(1, Math.floor(xmax - xmin) + 1)
+  const valueAt = (t: { points: VizSeriesPoint[] }, x: number): number => t.points.find((p) => p.x === x)?.y ?? 0
+  let maxTotal = 0
+  for (let x = xmin; x <= xmax; x++) {
+    const total = themes.reduce((acc, t) => acc + Math.max(0, valueAt(t, x)), 0)
+    if (total > maxTotal) maxTotal = total
+  }
+  if (maxTotal <= 0) maxTotal = 1
+  const xPx = (x: number): number => left + ((x - xmin) / Math.max(1, xmax - xmin)) * width
+  const yPx = (v: number): number => plot.bottom - (v / maxTotal) * height
+  const layers: ThemeRiverLayout['layers'] = []
+  const streams: ThemeRiverLayout['streams'] = []
+  const cumulative = new Array<number>(xCount).fill(0)
+  themes.forEach((theme, ti) => {
+    const color = model.palette[ti % model.palette.length] ?? '#1677ff'
+    const upper: Pt[] = []
+    const lower: Pt[] = []
+    for (let i = 0; i < xCount; i++) {
+      const x = xmin + i
+      const base = cumulative[i] ?? 0
+      const v = Math.max(0, valueAt(theme, x))
+      lower.push({ x: xPx(x), y: yPx(base) })
+      upper.push({ x: xPx(x), y: yPx(base + v) })
+      cumulative[i] = base + v
+    }
+    streams.push({ name: theme.name, color, upper, lower })
+    layers.push({ name: theme.name, color, path: [...upper, ...[...lower].reverse()] })
+  })
+  const xLabels = Array.from({ length: xCount }, (_, i) => ({
+    x: xPx(xmin + i),
+    label: xLabelsRaw[i] ?? String(xmin + i),
+  }))
+  const yTicks = [0.25, 0.5, 0.75, 1].map((f) => ({ y: yPx(maxTotal * f), label: formatTick(Math.round(maxTotal * f)) }))
+  return { plot, xLabels, yTicks, streams, layers }
 }

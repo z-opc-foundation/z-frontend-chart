@@ -95,6 +95,8 @@ export type SpecialKind =
   | 'tree'
   | 'treemap'
   | 'sankey'
+  | 'sunburst'
+  | 'themeRiver'
 
 export interface ChartLayout {
   kind: 'cartesian' | SpecialKind
@@ -106,7 +108,7 @@ export interface ChartLayout {
 /** 由 series 类型推断图块种类（多系列混排时非坐标类优先识别第一类特殊系列）。 */
 export function chartKindOf(model: VizModel): 'cartesian' | SpecialKind {
   const cartesianTypes: VizSeriesType[] = ['line', 'bar', 'scatter']
-  const specials: SpecialKind[] = ['radar', 'gauge', 'funnel', 'heatmap', 'candlestick', 'boxplot', 'graph', 'tree', 'treemap', 'sankey']
+  const specials: SpecialKind[] = ['radar', 'gauge', 'funnel', 'heatmap', 'candlestick', 'boxplot', 'graph', 'tree', 'treemap', 'sankey', 'sunburst', 'themeRiver']
   for (const s of model.series) {
     if (s.type === 'pie') return model.series.some((o) => o.type !== 'pie') ? 'cartesian' : 'pie'
     const special = specials.find((sp) => sp === s.type)

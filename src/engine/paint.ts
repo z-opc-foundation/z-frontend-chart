@@ -11,6 +11,8 @@ import {
   interpolateColor,
   radarLayout,
   sankeyLayout,
+  sunburstLayout,
+  themeRiverLayout,
   treemapLayout,
   treeLayout,
   type SankeyLinkLayout,
@@ -109,6 +111,12 @@ export function paint(
       break
     case 'sankey':
       paintSankey(ctx, model, state, theme, width, height, lh)
+      break
+    case 'sunburst':
+      paintSunburst(ctx, model, state, theme, width, height, lh)
+      break
+    case 'themeRiver':
+      paintThemeRiver(ctx, model, state, theme, width, height, lh)
       break
     default:
       break
@@ -972,6 +980,91 @@ function paintSankey(
   void state
 }
 
+function paintSunburst(
+  ctx: Ctx2D,
+  model: VizModel,
+  state: PaintState,
+  theme: VizTheme,
+  width: number,
+  height: number,
+  lh: number,
+): void {
+  const top = lh
+  const cx = width / 2
+  const cy = top + (height - top) / 2
+  const outer = Math.max(30, Math.min((width - 40) / 2, (height - top - 24) / 2))
+  const inner = outer * 0.18
+  const sb = sunburstLayout(model, cx, cy, outer, inner)
+  for (const slice of sb.slices) {
+    const active = state.hoverData === sb.slices.indexOf(slice)
+    ctx.beginPath()
+    slice.path.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)))
+    ctx.closePath()
+    ctx.fillStyle = slice.color
+    ctx.globalAlpha = state.hoverData != null && !active ? 0.55 : 0.92
+    ctx.fill()
+    ctx.globalAlpha = 1
+    ctx.strokeStyle = '#fff'
+    ctx.lineWidth = 1
+    ctx.stroke()
+    if (slice.endAngle - slice.startAngle > 0.28 && slice.outerRadius - slice.innerRadius > 16) {
+      const mid = (slice.startAngle + slice.endAngle) / 2
+      const r = (slice.innerRadius + slice.outerRadius) / 2
+      ctx.fillStyle = '#fff'
+      ctx.textAlign = 'center'
+      ctx.font = `${theme.fontSize - 1}px ${theme.fontFamily}`
+      ctx.fillText(slice.name.length > 6 ? slice.name.slice(0, 5) + '…' : slice.name, cx + Math.cos(mid) * r, cy + Math.sin(mid) * r)
+    }
+  }
+}
+
+function paintThemeRiver(
+  ctx: Ctx2D,
+  model: VizModel,
+  state: PaintState,
+  theme: VizTheme,
+  width: number,
+  height: number,
+  lh: number,
+): void {
+  const left = 56
+  const top = lh + 8
+  const w = Math.max(60, width - left - 18)
+  const h = Math.max(40, height - top - 30)
+  const rv = themeRiverLayout(model, left, top, w, h, model.xAxis.data)
+  // 网格 + y 刻度
+  ctx.strokeStyle = theme.gridLine
+  ctx.lineWidth = 1
+  ctx.fillStyle = theme.textMuted
+  ctx.textAlign = 'right'
+  for (const tick of rv.yTicks) {
+    const y = Math.round(tick.y) + 0.5
+    ctx.beginPath()
+    ctx.moveTo(rv.plot.left, y)
+    ctx.lineTo(rv.plot.right, y)
+    ctx.stroke()
+    ctx.fillText(tick.label, rv.plot.left - 8, tick.y)
+  }
+  rv.layers.forEach((layer, i) => {
+    const active = state.hoverData === i
+    ctx.beginPath()
+    layer.path.forEach((p, hi) => (hi === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)))
+    ctx.closePath()
+    ctx.fillStyle = layer.color
+    ctx.globalAlpha = state.hoverData != null && !active ? 0.45 : 0.78
+    ctx.fill()
+    ctx.globalAlpha = 1
+  })
+  // x 标签抽稀
+  ctx.fillStyle = theme.textMuted
+  ctx.textAlign = 'center'
+  const step = Math.max(1, Math.ceil(rv.xLabels.length / Math.max(1, Math.floor(w / 56))))
+  rv.xLabels.forEach((l, i) => {
+    if (i % step !== 0) return
+    ctx.fillText(l.label.length > 8 ? l.label.slice(0, 7) + '…' : l.label, l.x, rv.plot.bottom + 14)
+  })
+}
+
 function roundRect(ctx: Ctx2D, x: number, y: number, w: number, h: number, r: number): void {
   if (w <= 0 || h <= 0) return
   const radius = Math.min(r, w / 2, h / 2)
@@ -1092,6 +1185,33 @@ export function tooltipModel(
         name: ind.name,
         value: formatValue(row.values[i] ?? 0),
       })),
+    }
+  }
+  if (kind === 'sunburst') {
+    const s = model.series.find((it) => it.type === 'sunburst')
+    if (!s) return null
+    const flat: Array<{ name: string; value: number; depth: number; color: string }> = []
+    let rootIdx = 0
+    const walk = (nodes: Array<{ name: string; value: number; children: Array<{ name: string; value: number; children: unknown[] }> }>, depth: number, color: string): void => {
+      for (const n of nodes) {
+        const c = depth === 1 ? (model.palette[rootIdx % model.palette.length] ?? '#1677ff') : color
+        rootIdx += depth === 1 ? 1 : 0
+        flat.push({ name: n.name, value: n.value, depth, color: c })
+        if (n.children.length > 0) walk(n.children as never, depth + 1, c)
+      }
+    }
+    walk(s.sunburst as never, 1, model.palette[0] ?? '#1677ff')
+    const item = flat[dataIndex]
+    if (!item) return null
+    return { title: item.name, rows: [{ color: item.color, name: `第 ${item.depth} 层`, value: formatValue(item.value) }] }
+  }
+  if (kind === 'themeRiver') {
+    const s = model.series.find((it) => it.type === 'themeRiver')
+    const stream = s?.riverThemes[dataIndex]
+    if (!s || !stream) return null
+    return {
+      title: stream.name,
+      rows: [{ color: model.palette[dataIndex % model.palette.length] ?? '#1677ff', name: s.name, value: formatValue(stream.points.reduce((a, p) => a + p.y, 0)) }],
     }
   }
   if (kind === 'gauge' || kind === 'sankey' || kind === 'tree') {

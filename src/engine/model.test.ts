@@ -128,6 +128,20 @@ describe('normalizeOption', () => {
     expect(sankey.series[0]!.sankeyLinks[0]!.value).toBe(5)
   })
 
+  it('旭日图与主题河流归一', () => {
+    const sun = normalizeOption({
+      series: [{ type: 'sunburst', data: [{ name: '根', children: [{ name: 'a', value: 2 }, { name: 'b', value: 3 }] }] }],
+    })
+    expect(sun.series[0]!.type).toBe('sunburst')
+    expect(sun.series[0]!.sunburst[0]!.value).toBe(5)
+    const river = normalizeOption({
+      series: [{ type: 'themeRiver', data: [[0, 1, 'A'], [1, 2, 'A'], [0, 2, 'B'], [1, 1, 'B']] }],
+    })
+    expect(river.series[0]!.type).toBe('themeRiver')
+    expect(river.series[0]!.riverThemes.map((t) => t.name)).toEqual(['A', 'B'])
+    expect(river.series[0]!.riverThemes[0]!.points).toEqual([{ x: 0, y: 1 }, { x: 1, y: 2 }])
+  })
+
   it('双 y 轴、对数轴、time 轴、标记线/点、玫瑰图与 dataZoom', () => {
     const m = normalizeOption({
       xAxis: { type: 'time', data: ['2026-01-01'] },

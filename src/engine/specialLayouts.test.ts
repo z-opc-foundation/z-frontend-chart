@@ -11,6 +11,8 @@ import {
   interpolateColor,
   radarLayout,
   sankeyLayout,
+  sunburstLayout,
+  themeRiverLayout,
   treemapLayout,
   treeLayout,
 } from './specialLayouts'
@@ -28,6 +30,8 @@ describe('chartKindOf / layoutChart 特殊图分派', () => {
       ['tree', { series: [{ type: 'tree', data: [{ name: 'root', children: [] }] }] }],
       ['treemap', { series: [{ type: 'treemap', data: [{ name: 'a', value: 1 }] }] }],
       ['sankey', { series: [{ type: 'sankey', data: [{ name: 'a' }], links: [] }] }],
+      ['sunburst', { series: [{ type: 'sunburst', data: [{ name: 'a', value: 1 }] }] }],
+      ['themeRiver', { series: [{ type: 'themeRiver', data: [[0, 1, 'A']] }] }],
     ]
     for (const [kind, option] of cases) {
       const model = normalizeOption(option)
@@ -248,5 +252,50 @@ describe('sankeyLayout', () => {
       expect(Number.isFinite(l.x1)).toBe(true)
       expect(l.width).toBeGreaterThan(0)
     }
+  })
+})
+
+describe('sunburstLayout', () => {
+  it('三层环带：角度按子节点值分配，内层闭合 360°', () => {
+    const model = normalizeOption({
+      series: [
+        {
+          type: 'sunburst',
+          data: [
+            { name: 'A', children: [{ name: 'a1', value: 3, children: [] }, { name: 'a2', value: 1, children: [] }] },
+            { name: 'B', value: 4, children: [] },
+          ],
+        },
+      ],
+    })
+    const sb = sunburstLayout(model, 100, 100, 80, 20)
+    expect(sb.rings).toBe(2)
+    const level1 = sb.slices.filter((s) => s.depth === 1)
+    expect(level1).toHaveLength(2)
+    expect(level1[0]!.value).toBe(4)
+    expect(level1[1]!.value).toBe(4)
+    const spanA1 = level1[1]!.endAngle - level1[1]!.startAngle
+    expect(spanA1).toBeCloseTo(Math.PI, 4)
+    const a1 = sb.slices.find((s) => s.name === 'a1')!
+    const a2 = sb.slices.find((s) => s.name === 'a2')!
+    expect((a1.endAngle - a1.startAngle) / (a2.endAngle - a2.startAngle)).toBeCloseTo(3, 3)
+    expect(a1.innerRadius).toBeGreaterThan(level1[1]!.innerRadius)
+  })
+})
+
+describe('themeRiverLayout', () => {
+  it('两条流堆叠：上层下边界等于下层上边界，y 随总量缩放', () => {
+    const model = normalizeOption({
+      xAxis: ['x0', 'x1'],
+      series: [{ type: 'themeRiver', data: [[0, 1, 'A'], [1, 3, 'A'], [0, 2, 'B'], [1, 1, 'B']] }],
+    })
+    const rv = themeRiverLayout(model, 50, 10, 200, 100, ['x0', 'x1'])
+    expect(rv.streams).toHaveLength(2)
+    const [a, b] = rv.streams
+    expect(b!.lower[0]!.y).toBeCloseTo(a!.upper[0]!.y, 5)
+    expect(a!.upper[0]!.y).toBeLessThan(a!.lower[0]!.y)
+    expect(b!.upper[0]!.y).toBeLessThan(b!.lower[0]!.y)
+    expect(rv.yTicks.length).toBeGreaterThan(0)
+    expect(rv.xLabels.map((l) => l.label)).toEqual(['x0', 'x1'])
   })
 })

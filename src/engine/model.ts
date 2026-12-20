@@ -23,6 +23,8 @@ export type VizSeriesType =
   | 'tree'
   | 'treemap'
   | 'sankey'
+  | 'sunburst'
+  | 'themeRiver'
 
 export type VizAxisType = 'category' | 'value' | 'log' | 'time'
 
@@ -183,6 +185,10 @@ export interface VizSeries {
   /** 桑基 */
   sankeyNodes: VizSankeyNode[]
   sankeyLinks: VizSankeyLink[]
+  /** 旭日图（环形层级） */
+  sunburst: VizTreemapNode[]
+  /** 主题河流：按名称分组的 (x, value) 序列 */
+  riverThemes: Array<{ name: string; points: VizSeriesPoint[] }>
   /** 仪表盘 */
   gauge?: VizGauge
   /** 双 y 轴：指向 yAxis[0] 或 yAxis[1] */
@@ -401,6 +407,8 @@ function normalizeType(type: string): VizSeriesType {
   if (t === 'tree') return 'tree'
   if (t === 'treemap') return 'treemap'
   if (t === 'sankey') return 'sankey'
+  if (t === 'sunburst') return 'sunburst'
+  if (t === 'themeriver') return 'themeRiver'
   return 'line'
 }
 
@@ -470,6 +478,8 @@ export function normalizeOption(option: ChartOption, title?: string): VizModel {
     let treemap: VizTreemapNode[] = []
     let sankeyNodes: VizSankeyNode[] = []
     let sankeyLinks: VizSankeyLink[] = []
+    let sunburst: VizTreemapNode[] = []
+    let riverThemes: Array<{ name: string; points: VizSeriesPoint[] }> = []
     let gauge: VizGauge | undefined
 
     if (type === 'pie') {
@@ -563,6 +573,23 @@ export function normalizeOption(option: ChartOption, title?: string): VizModel {
     } else if (type === 'treemap') {
       treemap = parseTreemap(rawData)
       values = treemap.map((n) => n.value)
+    } else if (type === 'sunburst') {
+      sunburst = parseTreemap(rawData)
+      values = sunburst.map((n) => n.value)
+    } else if (type === 'themeRiver') {
+      // data: [[x, value, name], ...]
+      const map = new Map<string, VizSeriesPoint[]>()
+      for (const item of rawData) {
+        if (!Array.isArray(item) || item.length < 3) continue
+        const x = typeof item[0] === 'number' ? item[0] : Number(item[0])
+        const v = toNumber(item[1])
+        const nm = String(item[2])
+        const list = map.get(nm) ?? []
+        list.push({ x: Number.isFinite(x) ? x : list.length, y: v })
+        map.set(nm, list)
+      }
+      riverThemes = [...map.entries()].map(([name, points]) => ({ name, points }))
+      values = riverThemes.map((t) => t.points.reduce((sum, p) => sum + p.y, 0))
     } else if (type === 'sankey') {
       const nodesRaw = Array.isArray(raw.data) ? raw.data : Array.isArray(raw.nodes) ? raw.nodes : []
       sankeyNodes = nodesRaw.filter(isObj).map((n) => ({ name: typeof n.name === 'string' ? n.name : String(n.id ?? '') }))
@@ -638,6 +665,8 @@ export function normalizeOption(option: ChartOption, title?: string): VizModel {
       treemap,
       sankeyNodes,
       sankeyLinks,
+      sunburst,
+      riverThemes,
       gauge,
       yAxisIndex: typeof raw.yAxisIndex === 'number' && raw.yAxisIndex > 0 ? 1 : 0,
       roseType,

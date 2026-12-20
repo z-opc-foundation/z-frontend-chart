@@ -75,6 +75,8 @@ export {
   treeLayout,
   treemapLayout,
   sankeyLayout,
+  sunburstLayout,
+  themeRiverLayout,
   primarySeriesType,
 } from './engine/specialLayouts'
 export type {
@@ -97,6 +99,9 @@ export type {
   SankeyLayout,
   SankeyNodeLayout,
   SankeyLinkLayout,
+  SunburstLayout,
+  SunburstSlice,
+  ThemeRiverLayout,
 } from './engine/specialLayouts'
 export { paint, DEFAULT_VIZ_THEME, tooltipModel } from './engine/paint'
 export type { VizTheme, PaintState, VizTooltipModel } from './engine/paint'
