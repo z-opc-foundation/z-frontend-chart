@@ -3,6 +3,7 @@ import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react'
 import type { ChartOption } from '../contract'
 import { normalizeOption, type VizModel } from '../engine/model'
 import { hitTestCartesian, hitTestPie, layoutChart, type ChartLayout } from '../engine/layout'
+import { funnelLayout, heatmapLayout, radarLayout, treemapLayout } from '../engine/specialLayouts'
 import { DEFAULT_VIZ_THEME, paint, tooltipModel, type VizTheme, type VizTooltipModel } from '../engine/paint'
 
 export interface VizChartProps {
@@ -18,7 +19,7 @@ export interface VizChartProps {
   className?: string
   style?: CSSProperties
   /** 点击图元（拿到的就是当前 governed 的 series/data 下标） */
-  onClick?: (info: { kind: 'cartesian' | 'pie'; seriesIndex: number; dataIndex: number; name: string; value: number }) => void
+  onClick?: (info: { kind: ChartLayout['kind']; seriesIndex: number; dataIndex: number; name: string; value: number }) => void
 }
 
 interface Size {
@@ -115,13 +116,49 @@ export function VizChart({
     const rect = canvas.getBoundingClientRect()
     const px = clientX - rect.left
     const py = clientY - rect.top
+    const lh = layout.legendHeight
     if (layout.kind === 'pie' && layout.pie) {
       const hit = hitTestPie(layout.pie, px, py)
       return hit ? { hit, px, py } : null
     }
-    if (layout.cart) {
+    if (layout.kind === 'cartesian' && layout.cart) {
       const hit = hitTestCartesian(layout.cart, px, py)
       return hit ? { hit, px, py } : null
+    }
+    if (layout.kind === 'funnel') {
+      const f = funnelLayout(model, px + 0, lh + 10, size.width - 128, size.height - lh - 26)
+      const cx = 56 + Math.max(80, size.width - 128) / 2
+      const target = f.slices.find((s) => py >= s.y && py <= s.y + s.height && Math.abs(px - cx) <= Math.max(s.topWidth, s.bottomWidth) / 2)
+      return target ? { hit: { kind: 'funnel' as const, seriesIndex: 0, dataIndex: target.index, x: px, y: py }, px, py } : null
+    }
+    if (layout.kind === 'heatmap') {
+      const hm = heatmapLayout(model, 44, lh + 8, Math.max(10, size.width - 96), Math.max(10, size.height - lh - 32))
+      const found = hm.cells.find((c) => px >= c.x && px <= c.x + c.width && py >= c.y && py <= c.y + c.height)
+      return found ? { hit: { kind: 'heatmap' as const, seriesIndex: 0, dataIndex: hm.cells.indexOf(found), x: px, y: py }, px, py } : null
+    }
+    if (layout.kind === 'radar') {
+      const top = lh
+      const cx = size.width / 2
+      const cy = top + (size.height - top) / 2
+      const radius = Math.max(20, Math.min((size.width - 80) / 2, (size.height - top - 40) / 2))
+      const rl = radarLayout(model, cx, cy, radius)
+      // 命中最近的数据顶点所在系列
+      let best: { series: number; data: number; dist: number } | null = null
+      for (const s of rl.series) {
+        s.polygons.forEach((poly, di) => {
+          poly.forEach((pt) => {
+            const dist = Math.hypot(pt.x - px, pt.y - py)
+            if (dist <= 16 && (!best || dist < best.dist)) best = { series: s.index, data: di, dist }
+          })
+        })
+      }
+      const hit = best as { series: number; data: number } | null
+      return hit ? { hit: { kind: 'radar' as const, seriesIndex: hit.series, dataIndex: hit.data, x: px, y: py }, px, py } : null
+    }
+    if (layout.kind === 'treemap') {
+      const tm = treemapLayout(model, 44, lh + 8, Math.max(10, size.width - 60), Math.max(10, size.height - lh - 32))
+      const idx = tm.rects.findIndex((r) => px >= r.x && px <= r.x + r.width && py >= r.y && py <= r.y + r.height)
+      return idx >= 0 ? { hit: { kind: 'treemap' as const, seriesIndex: 0, dataIndex: idx, x: px, y: py }, px, py } : null
     }
     return null
   }
@@ -146,13 +183,49 @@ export function VizChart({
 
   const handleClick = (): void => {
     if (!onClick || !hover) return
-    const kind = layout?.kind === 'pie' ? 'pie' : 'cartesian'
-    const name = kind === 'pie'
-      ? model.series.find((s) => s.type === 'pie')?.slices[hover.dataIndex]?.name ?? ''
-      : model.series[hover.seriesIndex]?.name ?? ''
-    const value = kind === 'pie'
-      ? (model.series.find((s) => s.type === 'pie')?.slices[hover.dataIndex]?.value ?? 0)
-      : (model.series[hover.seriesIndex]?.values[hover.dataIndex] ?? 0)
+    const kind: ChartLayout['kind'] = layout?.kind ?? 'cartesian'
+    let name = model.series[hover.seriesIndex]?.name ?? ''
+    let value = model.series[hover.seriesIndex]?.values[hover.dataIndex] ?? 0
+    if (kind === 'pie' || kind === 'funnel') {
+      const slice = kind === 'pie'
+        ? model.series.find((s) => s.type === 'pie')?.slices[hover.dataIndex]
+        : model.series.find((s) => s.type === 'funnel')?.funnel[hover.dataIndex]
+      name = slice?.name ?? ''
+      value = slice?.value ?? 0
+    } else if (kind === 'radar') {
+      const row = model.series.find((s) => s.type === 'radar')?.radarData[hover.dataIndex]
+      name = row?.name ?? ''
+      value = row?.values.reduce((a, b) => a + b, 0) ?? 0
+    } else if (kind === 'candlestick') {
+      const c = model.series.find((s) => s.type === 'candlestick')?.candles[hover.dataIndex]
+      name = model.xAxis.data[hover.dataIndex] ?? ''
+      value = c?.close ?? 0
+    } else if (kind === 'boxplot') {
+      const b = model.series.find((s) => s.type === 'boxplot')?.boxes[hover.dataIndex]
+      name = model.xAxis.data[hover.dataIndex] ?? ''
+      value = b?.median ?? 0
+    } else if (kind === 'heatmap') {
+      const c = model.series.find((s) => s.type === 'heatmap')?.heatmap[hover.dataIndex]
+      name = `${model.xAxis.data[c?.x ?? 0] ?? ''} · ${model.yAxis.data[c?.y ?? 0] ?? ''}`
+      value = c?.value ?? 0
+    } else if (kind === 'graph') {
+      const n = model.series.find((s) => s.type === 'graph')?.graphNodes[hover.dataIndex]
+      name = n?.name ?? ''
+      value = n?.value ?? 0
+    } else if (kind === 'treemap') {
+      const s = model.series.find((it) => it.type === 'treemap')
+      const flat: Array<{ name: string; value: number }> = []
+      const walk = (nodes: Array<{ name: string; value: number; children: Array<{ name: string; value: number; children: unknown[] }> }>): void => {
+        for (const n of nodes) {
+          if (n.children.length > 0) walk(n.children as never)
+          else flat.push({ name: n.name, value: n.value })
+        }
+      }
+      if (s) walk(s.treemap as never)
+      const item = flat[hover.dataIndex]
+      name = item?.name ?? ''
+      value = item?.value ?? 0
+    }
     onClick({ kind, seriesIndex: hover.seriesIndex, dataIndex: hover.dataIndex, name, value })
   }
 

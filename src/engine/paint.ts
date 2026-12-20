@@ -1,6 +1,20 @@
 import { formatValue } from './scale'
 import type { ChartLayout, CartLayout, PieLayout } from './layout'
 import { pieSeries, seriesColor, type VizModel } from './model'
+import {
+  boxplotLayout,
+  candlestickLayout,
+  funnelLayout,
+  gaugeLayout,
+  graphLayout,
+  heatmapLayout,
+  interpolateColor,
+  radarLayout,
+  sankeyLayout,
+  treemapLayout,
+  treeLayout,
+  type SankeyLinkLayout,
+} from './specialLayouts'
 
 /** Canvas 绘制层：只认「模型 + 几何 + 主题」，不碰 DOM 事件与状态。 */
 
@@ -54,10 +68,50 @@ export function paint(
   ctx.font = `${theme.fontSize}px ${theme.fontFamily}`
   ctx.textBaseline = 'middle'
   paintLegend(ctx, model, layout, width, theme)
-  if (layout.kind === 'pie' && layout.pie) {
-    paintPie(ctx, model, layout.pie, state, theme)
-  } else if (layout.cart) {
-    paintCartesian(ctx, model, layout.cart, state, theme)
+  const lh = layout.legendHeight
+  const plotLeft = 44
+  const plotTop = lh + 8
+  const plotW = Math.max(10, width - plotLeft - 16)
+  const plotH = Math.max(10, height - plotTop - 24)
+  switch (layout.kind) {
+    case 'pie':
+      if (layout.pie) paintPie(ctx, model, layout.pie, state, theme)
+      break
+    case 'cartesian':
+      if (layout.cart) paintCartesian(ctx, model, layout.cart, state, theme)
+      break
+    case 'radar':
+      paintRadar(ctx, model, layout, state, theme, width, height)
+      break
+    case 'gauge':
+      paintGauge(ctx, model, layout, theme, width, height)
+      break
+    case 'funnel':
+      paintFunnel(ctx, model, state, theme, width, lh, height)
+      break
+    case 'heatmap':
+      paintHeatmap(ctx, model, theme, plotLeft, plotTop, plotW, plotH)
+      break
+    case 'candlestick':
+      paintCandlestick(ctx, model, state, theme, width, height, lh)
+      break
+    case 'boxplot':
+      paintBoxplot(ctx, model, state, theme, width, height, lh)
+      break
+    case 'graph':
+      paintGraph(ctx, model, state, theme, width, height, lh)
+      break
+    case 'tree':
+      paintTree(ctx, model, state, theme, width, height, lh)
+      break
+    case 'treemap':
+      paintTreemap(ctx, model, state, theme, plotLeft, plotTop, plotW, plotH)
+      break
+    case 'sankey':
+      paintSankey(ctx, model, state, theme, width, height, lh)
+      break
+    default:
+      break
   }
 }
 
@@ -100,48 +154,83 @@ function paintCartesian(
   theme: VizTheme,
 ): void {
   const { plot, yTicks, xLabels, series } = cart
+  const horizontal = cart.horizontal
 
-  // 横向网格线 + y 轴标签
+  // 网格线 + 值轴标签
   ctx.strokeStyle = theme.gridLine
   ctx.lineWidth = 1
-  ctx.textAlign = 'right'
-  ctx.fillStyle = theme.textMuted
-  for (const tick of yTicks) {
-    const y = Math.round(tick.y) + 0.5
+  if (horizontal) {
+    ctx.textAlign = 'center'
+    ctx.fillStyle = theme.textMuted
+    for (const tick of yTicks) {
+      const tx = tick.x ?? plot.left
+      const x = Math.round(tx) + 0.5
+      ctx.beginPath()
+      ctx.moveTo(x, plot.top)
+      ctx.lineTo(x, plot.bottom)
+      ctx.stroke()
+      ctx.fillText(tick.label, tx, plot.bottom + 14)
+    }
+    // 类目标签
+    ctx.fillStyle = theme.textMuted
+    ctx.textAlign = 'right'
+    ctx.fillText('', plot.left - 8, 0)
+    xLabels.forEach((item, i) => {
+      if (i % Math.max(1, Math.ceil(xLabels.length / Math.max(1, Math.floor(plot.height / 24)))) !== 0) return
+      const label = item.label.length > 10 ? item.label.slice(0, 9) + '…' : item.label
+      ctx.fillText(label, plot.left - 8, item.y ?? plot.top)
+    })
+    // 基线
+    ctx.strokeStyle = theme.axisLine
     ctx.beginPath()
-    ctx.moveTo(plot.left, y)
-    ctx.lineTo(plot.right, y)
+    ctx.moveTo(Math.round(plot.left) + 0.5, plot.top)
+    ctx.lineTo(Math.round(plot.left) + 0.5, plot.bottom)
     ctx.stroke()
-    ctx.fillText(tick.label, plot.left - 8, tick.y)
+  } else {
+    ctx.textAlign = 'right'
+    ctx.fillStyle = theme.textMuted
+    for (const tick of yTicks) {
+      const y = Math.round(tick.y) + 0.5
+      ctx.beginPath()
+      ctx.moveTo(plot.left, y)
+      ctx.lineTo(plot.right, y)
+      ctx.stroke()
+      ctx.fillText(tick.label, plot.left - 8, tick.y)
+    }
+    // 第二 y 轴（右侧）
+    if (cart.y2Ticks && cart.y2Ticks.length > 0) {
+      ctx.textAlign = 'left'
+      ctx.fillStyle = theme.textMuted
+      for (const tick of cart.y2Ticks) {
+        ctx.fillText(tick.label, plot.right + 6, tick.y)
+      }
+    }
+    // 基线
+    ctx.strokeStyle = theme.axisLine
+    ctx.beginPath()
+    ctx.moveTo(plot.left, Math.round(plot.bottom) + 0.5)
+    ctx.lineTo(plot.right, Math.round(plot.bottom) + 0.5)
+    ctx.stroke()
+    // x 轴标签：多了就抽稀，保证不互相压住
+    ctx.fillStyle = theme.textMuted
+    ctx.textAlign = 'center'
+    const maxLabels = Math.max(1, Math.floor(plot.width / 56))
+    const step = Math.max(1, Math.ceil(xLabels.length / maxLabels))
+    xLabels.forEach((item, i) => {
+      if (i % step !== 0 && i !== xLabels.length - 1) return
+      const label = item.label.length > 12 ? item.label.slice(0, 11) + '…' : item.label
+      ctx.fillText(label, item.x, plot.bottom + 16)
+    })
   }
 
-  // 基线
-  ctx.strokeStyle = theme.axisLine
-  ctx.beginPath()
-  ctx.moveTo(plot.left, Math.round(plot.bottom) + 0.5)
-  ctx.lineTo(plot.right, Math.round(plot.bottom) + 0.5)
-  ctx.stroke()
-
-  // x 轴标签：多了就抽稀，保证不互相压住
-  ctx.fillStyle = theme.textMuted
-  ctx.textAlign = 'center'
-  const maxLabels = Math.max(1, Math.floor(plot.width / 56))
-  const step = Math.max(1, Math.ceil(xLabels.length / maxLabels))
-  xLabels.forEach((item, i) => {
-    if (i % step !== 0 && i !== xLabels.length - 1) return
-    const label = item.label.length > 12 ? item.label.slice(0, 11) + '…' : item.label
-    ctx.fillText(label, item.x, plot.bottom + 16)
-  })
-
-  // lookups：hitTest 返回 dataIndex / seriesIndex
+  // 绘图区裁剪
   ctx.save()
   ctx.beginPath()
-  ctx.rect(plot.left, plot.top - 4, plot.width, plot.height + 8)
+  ctx.rect(plot.left - 4, plot.top - 4, plot.width + 8, plot.height + 8)
   ctx.clip()
 
   const hoveredSeries = state.hoverSeries
   const hoveredData = state.hoverData
-  // 先画非高亮，再画高亮，保证 hover 的系列盖在最上层
   series.forEach((sl) => {
     const s = model.series[sl.index]
     if (!s) return
@@ -149,18 +238,16 @@ function paintCartesian(
     const dim = hoveredSeries != null && hoveredSeries !== sl.index && hoveredData != null
     ctx.globalAlpha = dim ? 0.35 : 1
     if (s.type === 'bar') {
-      ctx.fillStyle = color
       sl.bars.forEach((b, i) => {
+        ctx.fillStyle = color
         if (hoveredData === i && hoveredSeries === sl.index) {
-          ctx.fillStyle = color
           ctx.globalAlpha = 1
         } else if (hoveredData === i) {
-          ctx.fillStyle = color
-          ctx.globalAlpha = 0.75
+          ctx.globalAlpha = dim ? 0.35 : 0.75
         } else {
-          ctx.fillStyle = color
+          ctx.globalAlpha = dim ? 0.35 : 1
         }
-        roundRect(ctx, b.x, b.y, b.width, b.height, Math.min(4, b.width / 2))
+        roundRect(ctx, b.x, b.y, b.width, b.height, Math.min(4, Math.min(b.width, b.height) / 2))
         ctx.fill()
       })
       ctx.globalAlpha = 1
@@ -177,9 +264,15 @@ function paintCartesian(
       if (sl.points.length === 0) return
       if (s.areaStyle) {
         ctx.beginPath()
-        ctx.moveTo(sl.points[0]!.x, plot.bottom)
-        drawLinePath(ctx, sl.points, s.smooth)
-        ctx.lineTo(sl.points[sl.points.length - 1]!.x, plot.bottom)
+        if (horizontal) {
+          ctx.moveTo(plot.left, sl.points[0]!.y)
+          drawLinePath(ctx, sl.points, s.smooth, true)
+          ctx.lineTo(plot.left, sl.points[sl.points.length - 1]!.y)
+        } else {
+          ctx.moveTo(sl.points[0]!.x, plot.bottom)
+          drawLinePath(ctx, sl.points, s.smooth)
+          ctx.lineTo(sl.points[sl.points.length - 1]!.x, plot.bottom)
+        }
         ctx.closePath()
         ctx.globalAlpha = (dim ? 0.35 : 1) * 0.16
         ctx.fillStyle = color
@@ -191,7 +284,7 @@ function paintCartesian(
       ctx.lineJoin = 'round'
       ctx.lineCap = 'round'
       ctx.beginPath()
-      drawLinePath(ctx, sl.points, s.smooth)
+      drawLinePath(ctx, sl.points, s.smooth, horizontal)
       ctx.stroke()
       if (model.showSymbol || sl.points.length <= 24) {
         sl.points.forEach((p, i) => {
@@ -209,16 +302,56 @@ function paintCartesian(
     }
   })
 
-  // hover 高亮点与竖向指示线
+  // 标记线与标签
+  for (const ml of cart.markLines) {
+    ctx.strokeStyle = '#fa8c16'
+    ctx.lineWidth = 1.2
+    ctx.setLineDash([5, 3])
+    ctx.beginPath()
+    ctx.moveTo(ml.x1, ml.y1)
+    ctx.lineTo(ml.x2, ml.y2)
+    ctx.stroke()
+    ctx.setLineDash([])
+    if (ml.label) {
+      ctx.fillStyle = '#fa8c16'
+      ctx.textAlign = ml.horizontal ? 'left' : 'center'
+      ctx.font = `${theme.fontSize - 1}px ${theme.fontFamily}`
+      ctx.fillText(ml.label, ml.horizontal ? ml.x1 + 4 : ml.x1, ml.horizontal ? ml.y1 - 8 : ml.y1 + 10)
+    }
+  }
+  // 标记点
+  for (const mp of cart.markPoints) {
+    ctx.fillStyle = mp.color
+    ctx.beginPath()
+    ctx.arc(mp.x, mp.y, 3, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.strokeStyle = '#fff'
+    ctx.lineWidth = 1
+    ctx.stroke()
+    if (mp.label) {
+      ctx.fillStyle = mp.color
+      ctx.textAlign = 'center'
+      ctx.font = `${theme.fontSize - 1}px ${theme.fontFamily}`
+      ctx.fillText(mp.label, mp.x, mp.y - 10)
+    }
+  }
+
+  // hover 高亮点与竖向/横向指示线
   if (hoveredData != null) {
-    const xLabel = xLabels[hoveredData]
-    if (xLabel) {
+    const label = xLabels[hoveredData]
+    if (label) {
       ctx.strokeStyle = theme.axisLine
       ctx.lineWidth = 1
       ctx.setLineDash([4, 3])
       ctx.beginPath()
-      ctx.moveTo(Math.round(xLabel.x) + 0.5, plot.top)
-      ctx.lineTo(Math.round(xLabel.x) + 0.5, plot.bottom)
+      if (horizontal) {
+        const ly = Math.round(label.y ?? plot.top) + 0.5
+        ctx.moveTo(plot.left, ly)
+        ctx.lineTo(plot.right, ly)
+      } else {
+        ctx.moveTo(Math.round(label.x) + 0.5, plot.top)
+        ctx.lineTo(Math.round(label.x) + 0.5, plot.bottom)
+      }
       ctx.stroke()
       ctx.setLineDash([])
     }
@@ -232,7 +365,7 @@ function paintCartesian(
         if (bar) {
           ctx.fillStyle = color
           ctx.globalAlpha = 0.9
-          roundRect(ctx, bar.x, bar.y, bar.width, bar.height, Math.min(4, bar.width / 2))
+          roundRect(ctx, bar.x, bar.y, bar.width, bar.height, Math.min(4, Math.min(bar.width, bar.height) / 2))
           ctx.fill()
           ctx.globalAlpha = 1
         }
@@ -250,7 +383,7 @@ function paintCartesian(
   ctx.restore()
 }
 
-function drawLinePath(ctx: Ctx2D, points: Array<{ x: number; y: number }>, smooth: boolean): void {
+function drawLinePath(ctx: Ctx2D, points: Array<{ x: number; y: number }>, smooth: boolean, horizontal = false): void {
   if (points.length === 0) return
   ctx.moveTo(points[0]!.x, points[0]!.y)
   if (!smooth || points.length < 3) {
@@ -269,6 +402,7 @@ function drawLinePath(ctx: Ctx2D, points: Array<{ x: number; y: number }>, smoot
   }
   const last = points[points.length - 1]!
   ctx.lineTo(last.x, last.y)
+  void horizontal
 }
 
 function paintPie(
@@ -298,8 +432,21 @@ function paintPie(
     ctx.fillStyle = color
     ctx.globalAlpha = hovered != null && !active ? 0.55 : 1
     ctx.fill()
+    ctx.strokeStyle = '#fff'
+    ctx.lineWidth = 1
+    ctx.stroke()
     ctx.restore()
     ctx.globalAlpha = 1
+    // 标签（扇区足够大时显示名称 + 百分比）
+    if (slice.percent >= 0.04) {
+      const lr = (pie.innerRadius + pie.outerRadius) / 2
+      const lx = pie.cx + Math.cos(mid) * lr
+      const ly = pie.cy + Math.sin(mid) * lr
+      ctx.fillStyle = '#fff'
+      ctx.textAlign = 'center'
+      ctx.font = `600 ${theme.fontSize}px ${theme.fontFamily}`
+      ctx.fillText(`${(slice.percent * 100).toFixed(0)}%`, lx, ly)
+    }
   }
   // 中心文字：总量
   const total = series?.slices.reduce((sum, s) => sum + Math.max(0, s.value), 0) ?? 0
@@ -312,6 +459,517 @@ function paintPie(
     ctx.font = `${theme.fontSize}px ${theme.fontFamily}`
     ctx.fillText(series?.name ?? '合计', pie.cx, pie.cy + 12)
   }
+}
+
+function paintRadar(
+  ctx: Ctx2D,
+  model: VizModel,
+  layout: ChartLayout,
+  state: PaintState,
+  theme: VizTheme,
+  width: number,
+  height: number,
+): void {
+  const top = layout.legendHeight
+  const cx = width / 2
+  const cy = top + (height - top) / 2
+  const radius = Math.max(20, Math.min((width - 80) / 2, (height - top - 40) / 2))
+  const radar = radarLayout(model, cx, cy, radius)
+  // 网格环
+  ctx.strokeStyle = theme.gridLine
+  ctx.lineWidth = 1
+  for (const ring of radar.rings) {
+    ctx.beginPath()
+    radar.axes.forEach((axis, i) => {
+      const x = cx + Math.cos(axis.angle) * radius * ring
+      const y = cy + Math.sin(axis.angle) * radius * ring
+      if (i === 0) ctx.moveTo(x, y)
+      else ctx.lineTo(x, y)
+    })
+    ctx.closePath()
+    ctx.stroke()
+  }
+  // 辐射轴与指标名
+  ctx.fillStyle = theme.textMuted
+  ctx.textAlign = 'center'
+  for (const axis of radar.axes) {
+    ctx.strokeStyle = theme.gridLine
+    ctx.beginPath()
+    ctx.moveTo(cx, cy)
+    ctx.lineTo(axis.x, axis.y)
+    ctx.stroke()
+    const lx = cx + Math.cos(axis.angle) * (radius + 16)
+    const ly = cy + Math.sin(axis.angle) * (radius + 16)
+    ctx.fillText(axis.name, lx, ly)
+  }
+  // 数据多边形
+  for (const s of radar.series) {
+    const dim = state.hoverSeries != null && state.hoverSeries !== s.index
+    for (const polygon of s.polygons) {
+      if (polygon.length === 0) continue
+      ctx.beginPath()
+      polygon.forEach((p, i) => {
+        if (i === 0) ctx.moveTo(p.x, p.y)
+        else ctx.lineTo(p.x, p.y)
+      })
+      ctx.closePath()
+      ctx.globalAlpha = dim ? 0.2 : 0.22
+      ctx.fillStyle = s.color
+      ctx.fill()
+      ctx.globalAlpha = dim ? 0.4 : 1
+      ctx.strokeStyle = s.color
+      ctx.lineWidth = 2
+      ctx.stroke()
+      for (const p of polygon) {
+        ctx.beginPath()
+        ctx.arc(p.x, p.y, 3, 0, Math.PI * 2)
+        ctx.fillStyle = '#fff'
+        ctx.fill()
+        ctx.lineWidth = 1.5
+        ctx.strokeStyle = s.color
+        ctx.stroke()
+      }
+    }
+  }
+  ctx.globalAlpha = 1
+}
+
+function paintGauge(
+  ctx: Ctx2D,
+  model: VizModel,
+  layout: ChartLayout,
+  theme: VizTheme,
+  width: number,
+  height: number,
+): void {
+  const top = layout.legendHeight
+  const cx = width / 2
+  const cy = top + (height - top) * 0.56
+  const radius = Math.max(20, Math.min((width - 40) / 2, (height - top - 20) / 2))
+  const gauge = gaugeLayout(model, cx, cy, radius)
+  // 背景弧
+  ctx.beginPath()
+  ctx.arc(cx, cy, radius, gauge.startAngle, gauge.endAngle)
+  ctx.strokeStyle = theme.gridLine
+  ctx.lineWidth = Math.max(8, radius * 0.1)
+  ctx.lineCap = 'round'
+  ctx.stroke()
+  // 数值弧
+  ctx.beginPath()
+  ctx.arc(cx, cy, radius, gauge.startAngle, gauge.pointerAngle)
+  ctx.strokeStyle = gauge.color
+  ctx.stroke()
+  // 刻度
+  for (const tick of gauge.ticks) {
+    ctx.beginPath()
+    ctx.moveTo(tick.x1, tick.y1)
+    ctx.lineTo(tick.x2, tick.y2)
+    ctx.strokeStyle = tick.major ? theme.textMuted : theme.axisLine
+    ctx.lineWidth = tick.major ? 1.5 : 1
+    ctx.stroke()
+    if (tick.major && tick.label) {
+      ctx.fillStyle = theme.textMuted
+      ctx.textAlign = 'center'
+      ctx.font = `${theme.fontSize - 1}px ${theme.fontFamily}`
+      const lx = cx + Math.cos(tick.angle) * (radius - radius * 0.17)
+      const ly = cy + Math.sin(tick.angle) * (radius - radius * 0.17)
+      ctx.fillText(tick.label, lx, ly)
+    }
+  }
+  // 指针
+  ctx.beginPath()
+  ctx.moveTo(cx, cy)
+  ctx.lineTo(gauge.pointer.x, gauge.pointer.y)
+  ctx.strokeStyle = gauge.color
+  ctx.lineWidth = 3
+  ctx.lineCap = 'round'
+  ctx.stroke()
+  ctx.beginPath()
+  ctx.arc(cx, cy, 5, 0, Math.PI * 2)
+  ctx.fillStyle = gauge.color
+  ctx.fill()
+  // 中心数值与名称
+  ctx.fillStyle = theme.text
+  ctx.textAlign = 'center'
+  ctx.font = `700 ${Math.max(14, Math.round(radius * 0.22))}px ${theme.fontFamily}`
+  ctx.fillText(`${formatValue(gauge.value)}${gauge.unit}`, cx, cy + radius * 0.42)
+  ctx.fillStyle = theme.textMuted
+  ctx.font = `${theme.fontSize}px ${theme.fontFamily}`
+  ctx.fillText(gauge.name, cx, cy + radius * 0.62)
+}
+
+function paintFunnel(
+  ctx: Ctx2D,
+  model: VizModel,
+  state: PaintState,
+  theme: VizTheme,
+  width: number,
+  lh: number,
+  height: number,
+): void {
+  const left = 56
+  const rightPad = 72
+  const top = lh + 10
+  const w = Math.max(80, width - left - rightPad)
+  const h = Math.max(40, height - top - 16)
+  const cx = left + w / 2
+  const funnel = funnelLayout(model, cx, top, w, h)
+  for (const slice of funnel.slices) {
+    const active = state.hoverData === slice.index
+    const tw = slice.topWidth
+    const bw = slice.bottomWidth
+    const gap = 2
+    const y0 = slice.y + gap
+    const y1 = slice.y + slice.height - gap
+    ctx.beginPath()
+    ctx.moveTo(slice.x - tw / 2, y0)
+    ctx.lineTo(slice.x + tw / 2, y0)
+    ctx.lineTo(slice.x + bw / 2, y1)
+    ctx.lineTo(slice.x - bw / 2, y1)
+    ctx.closePath()
+    ctx.fillStyle = slice.color
+    ctx.globalAlpha = state.hoverData != null && !active ? 0.6 : 0.9
+    ctx.fill()
+    ctx.globalAlpha = 1
+    // 内部名称
+    ctx.fillStyle = '#fff'
+    ctx.textAlign = 'center'
+    ctx.font = `600 ${theme.fontSize}px ${theme.fontFamily}`
+    const midY = (y0 + y1) / 2
+    if (Math.min(tw, bw) > 70) ctx.fillText(slice.name, slice.x, midY)
+    // 右侧占比
+    ctx.fillStyle = theme.textMuted
+    ctx.textAlign = 'left'
+    ctx.fillText(`${formatValue(slice.value)} (${(slice.percent * 100).toFixed(1)}%)`, cx + w / 2 + 8, midY)
+  }
+}
+
+function paintHeatmap(
+  ctx: Ctx2D,
+  model: VizModel,
+  theme: VizTheme,
+  left: number,
+  top: number,
+  width: number,
+  height: number,
+): void {
+  const hm = heatmapLayout(model, left, top, width, height)
+  for (const cell of hm.cells) {
+    ctx.fillStyle = cell.color
+    roundRect(ctx, cell.x, cell.y, cell.width, cell.height, 2)
+    ctx.fill()
+  }
+  // 轴标签
+  ctx.fillStyle = theme.textMuted
+  ctx.textAlign = 'center'
+  ctx.font = `${theme.fontSize - 1}px ${theme.fontFamily}`
+  const cw = width / Math.max(1, hm.xLabels.length)
+  hm.xLabels.forEach((label, i) => {
+    const text = label.length > 8 ? label.slice(0, 7) + '…' : label
+    ctx.fillText(text, left + cw * (i + 0.5), top + height + 12)
+  })
+  ctx.textAlign = 'right'
+  const ch = height / Math.max(1, hm.yLabels.length)
+  hm.yLabels.forEach((label, i) => {
+    const text = label.length > 8 ? label.slice(0, 7) + '…' : label
+    ctx.fillText(text, left - 6, top + ch * (i + 0.5))
+  })
+  // 色阶条
+  const barW = 8
+  const barH = Math.min(80, height)
+  const bx = left + width + 10
+  const by = top
+  const steps = 24
+  for (let i = 0; i < steps; i++) {
+    const t = i / (steps - 1)
+    ctx.fillStyle = interpolateColor(hm.colors, t)
+    ctx.fillRect(bx, by + barH * (1 - (i + 1) / steps), barW, barH / steps + 0.5)
+  }
+  ctx.fillStyle = theme.textMuted
+  ctx.textAlign = 'left'
+  ctx.fillText(formatValue(hm.max), bx + barW + 4, by + 4)
+  ctx.fillText(formatValue(hm.min), bx + barW + 4, by + barH - 4)
+}
+
+function paintCandlestick(
+  ctx: Ctx2D,
+  model: VizModel,
+  state: PaintState,
+  theme: VizTheme,
+  width: number,
+  height: number,
+  lh: number,
+): void {
+  const left = 56
+  const top = lh + 8
+  const w = Math.max(60, width - left - 18)
+  const h = Math.max(50, height - top - 10)
+  const cl = candlestickLayout(model, left, top, w, h)
+  // 网格 + y 刻度
+  ctx.strokeStyle = theme.gridLine
+  ctx.lineWidth = 1
+  ctx.fillStyle = theme.textMuted
+  ctx.textAlign = 'right'
+  for (const tick of cl.yTicks) {
+    const y = Math.round(tick.y) + 0.5
+    ctx.beginPath()
+    ctx.moveTo(cl.plot.left, y)
+    ctx.lineTo(cl.plot.right, y)
+    ctx.stroke()
+    ctx.fillText(tick.label, cl.plot.left - 8, tick.y)
+  }
+  // K 线
+  cl.candles.forEach((c) => {
+    const active = state.hoverData === c.index
+    const bodyTop = Math.min(c.yOpen, c.yClose)
+    const bodyH = Math.max(1, Math.abs(c.yClose - c.yOpen))
+    ctx.strokeStyle = c.color
+    ctx.lineWidth = 1.5
+    ctx.beginPath()
+    ctx.moveTo(Math.round(c.x) + 0.5, c.yHigh)
+    ctx.lineTo(Math.round(c.x) + 0.5, c.yLow)
+    ctx.stroke()
+    ctx.fillStyle = c.color
+    ctx.globalAlpha = state.hoverData != null && !active ? 0.55 : 1
+    ctx.fillRect(c.x - c.width / 2, bodyTop, c.width, bodyH)
+    ctx.globalAlpha = 1
+  })
+  // x 标签抽稀
+  ctx.fillStyle = theme.textMuted
+  ctx.textAlign = 'center'
+  const step = Math.max(1, Math.ceil(cl.xLabels.length / Math.max(1, Math.floor(cl.plot.width / 64))))
+  cl.xLabels.forEach((label, i) => {
+    if (i % step !== 0) return
+    ctx.fillText(label.label.length > 10 ? label.label.slice(0, 9) + '…' : label.label, label.x, cl.plot.bottom - 12)
+  })
+}
+
+function paintBoxplot(
+  ctx: Ctx2D,
+  model: VizModel,
+  state: PaintState,
+  theme: VizTheme,
+  width: number,
+  height: number,
+  lh: number,
+): void {
+  const left = 56
+  const top = lh + 8
+  const w = Math.max(60, width - left - 18)
+  const h = Math.max(50, height - top - 10)
+  const bl = boxplotLayout(model, left, top, w, h)
+  ctx.strokeStyle = theme.gridLine
+  ctx.lineWidth = 1
+  ctx.fillStyle = theme.textMuted
+  ctx.textAlign = 'right'
+  for (const tick of bl.yTicks) {
+    const y = Math.round(tick.y) + 0.5
+    ctx.beginPath()
+    ctx.moveTo(bl.plot.left, y)
+    ctx.lineTo(bl.plot.right, y)
+    ctx.stroke()
+    ctx.fillText(tick.label, bl.plot.left - 8, tick.y)
+  }
+  for (const b of bl.boxes) {
+    const active = state.hoverData === b.index
+    ctx.globalAlpha = state.hoverData != null && !active ? 0.55 : 1
+    // 须
+    ctx.strokeStyle = b.color
+    ctx.lineWidth = 1.5
+    ctx.beginPath()
+    ctx.moveTo(b.x, b.yMin)
+    ctx.lineTo(b.x, b.yQ1)
+    ctx.moveTo(b.x, b.yQ3)
+    ctx.lineTo(b.x, b.yMax)
+    ctx.moveTo(b.x - b.width / 4, b.yMin)
+    ctx.lineTo(b.x + b.width / 4, b.yMin)
+    ctx.moveTo(b.x - b.width / 4, b.yMax)
+    ctx.lineTo(b.x + b.width / 4, b.yMax)
+    ctx.stroke()
+    // 箱体
+    const boxTop = Math.min(b.yQ1, b.yQ3)
+    const boxH = Math.max(1, Math.abs(b.yQ3 - b.yQ1))
+    ctx.fillStyle = b.color
+    ctx.globalAlpha = (state.hoverData != null && !active ? 0.55 : 1) * 0.28
+    ctx.fillRect(b.x - b.width / 2, boxTop, b.width, boxH)
+    ctx.globalAlpha = state.hoverData != null && !active ? 0.55 : 1
+    ctx.strokeRect(b.x - b.width / 2, boxTop, b.width, boxH)
+    // 中位线
+    ctx.lineWidth = 2.5
+    ctx.beginPath()
+    ctx.moveTo(b.x - b.width / 2, b.yMedian)
+    ctx.lineTo(b.x + b.width / 2, b.yMedian)
+    ctx.stroke()
+    ctx.globalAlpha = 1
+  }
+  ctx.fillStyle = theme.textMuted
+  ctx.textAlign = 'center'
+  const step = Math.max(1, Math.ceil(bl.xLabels.length / Math.max(1, Math.floor(bl.plot.width / 64))))
+  bl.xLabels.forEach((label, i) => {
+    if (i % step !== 0) return
+    ctx.fillText(label.label.length > 10 ? label.label.slice(0, 9) + '…' : label.label, label.x, bl.plot.bottom - 12)
+  })
+}
+
+function paintGraph(
+  ctx: Ctx2D,
+  model: VizModel,
+  state: PaintState,
+  theme: VizTheme,
+  width: number,
+  height: number,
+  lh: number,
+): void {
+  const gl = graphLayout(model, 20, lh + 10, width - 40, height - lh - 20)
+  ctx.strokeStyle = '#c8ced8'
+  for (const l of gl.links) {
+    ctx.beginPath()
+    ctx.moveTo(l.x1, l.y1)
+    ctx.lineTo(l.x2, l.y2)
+    ctx.lineWidth = l.width
+    ctx.stroke()
+  }
+  ctx.font = `${theme.fontSize - 1}px ${theme.fontFamily}`
+  ctx.textAlign = 'center'
+  gl.nodes.forEach((n, i) => {
+    const active = state.hoverData === i
+    ctx.beginPath()
+    ctx.arc(n.x, n.y, active ? n.r + 2 : n.r, 0, Math.PI * 2)
+    ctx.fillStyle = n.color
+    ctx.globalAlpha = state.hoverData != null && !active ? 0.6 : 0.9
+    ctx.fill()
+    ctx.globalAlpha = 1
+    ctx.strokeStyle = '#fff'
+    ctx.lineWidth = 1.5
+    ctx.stroke()
+    ctx.fillStyle = theme.text
+    ctx.fillText(n.name, n.x, n.y + n.r + 10)
+  })
+}
+
+function paintTree(
+  ctx: Ctx2D,
+  model: VizModel,
+  state: PaintState,
+  theme: VizTheme,
+  width: number,
+  height: number,
+  lh: number,
+): void {
+  const tl = treeLayout(model, 30, lh + 16, width - 60, height - lh - 32)
+  ctx.strokeStyle = '#c8ced8'
+  ctx.lineWidth = 1.5
+  for (const l of tl.links) {
+    ctx.beginPath()
+    if (tl.orient === 'TB') {
+      const my = (l.y1 + l.y2) / 2
+      ctx.moveTo(l.x1, l.y1)
+      ctx.bezierCurveTo(l.x1, my, l.x2, my, l.x2, l.y2)
+    } else {
+      const mx = (l.x1 + l.x2) / 2
+      ctx.moveTo(l.x1, l.y1)
+      ctx.bezierCurveTo(mx, l.y1, mx, l.y2, l.x2, l.y2)
+    }
+    ctx.stroke()
+  }
+  for (const n of tl.nodes) {
+    const color = model.palette[n.depth % model.palette.length] ?? '#1677ff'
+    ctx.beginPath()
+    ctx.arc(n.x, n.y, n.children > 0 ? 6 : 4, 0, Math.PI * 2)
+    ctx.fillStyle = color
+    ctx.fill()
+    ctx.strokeStyle = '#fff'
+    ctx.lineWidth = 1
+    ctx.stroke()
+    ctx.fillStyle = theme.text
+    ctx.font = `${theme.fontSize - 1}px ${theme.fontFamily}`
+    if (tl.orient === 'TB') {
+      ctx.textAlign = 'center'
+      ctx.fillText(n.name, n.x, n.y - 10)
+    } else {
+      ctx.textAlign = 'left'
+      ctx.fillText(n.name, n.x + 10, n.y)
+    }
+  }
+  void state
+}
+
+function paintTreemap(
+  ctx: Ctx2D,
+  model: VizModel,
+  state: PaintState,
+  theme: VizTheme,
+  left: number,
+  top: number,
+  width: number,
+  height: number,
+): void {
+  const tm = treemapLayout(model, left, top, width, height)
+  tm.rects.forEach((r, i) => {
+    const active = state.hoverData === i
+    ctx.fillStyle = r.color
+    ctx.globalAlpha = state.hoverData != null && !active ? 0.6 : 0.9
+    ctx.fillRect(r.x + 1, r.y + 1, Math.max(1, r.width - 2), Math.max(1, r.height - 2))
+    ctx.globalAlpha = 1
+    ctx.strokeStyle = '#fff'
+    ctx.lineWidth = 1.5
+    ctx.strokeRect(r.x + 1, r.y + 1, Math.max(1, r.width - 2), Math.max(1, r.height - 2))
+    if (r.width > 44 && r.height > 20) {
+      ctx.fillStyle = '#fff'
+      ctx.font = `600 ${theme.fontSize}px ${theme.fontFamily}`
+      ctx.textAlign = 'left'
+      ctx.fillText(r.name.length > 8 ? r.name.slice(0, 7) + '…' : r.name, r.x + 6, r.y + 13)
+      if (r.height > 36) {
+        ctx.font = `${theme.fontSize - 1}px ${theme.fontFamily}`
+        ctx.fillText(formatValue(r.value), r.x + 6, r.y + 28)
+      }
+    }
+  })
+}
+
+function sankeyLinkPath(ctx: Ctx2D, l: SankeyLinkLayout): void {
+  const mx = (l.x1 + l.x2) / 2
+  const half = l.width / 2
+  ctx.beginPath()
+  ctx.moveTo(l.x1, l.sy)
+  ctx.bezierCurveTo(mx, l.sy, mx, l.ty, l.x2, l.ty)
+  ctx.lineTo(l.x2, l.ty + l.width)
+  ctx.bezierCurveTo(mx, l.ty + l.width, mx, l.sy + l.width, l.x1, l.sy + l.width)
+  ctx.closePath()
+  void half
+}
+
+function paintSankey(
+  ctx: Ctx2D,
+  model: VizModel,
+  state: PaintState,
+  theme: VizTheme,
+  width: number,
+  height: number,
+  lh: number,
+): void {
+  const sl = sankeyLayout(model, 56, lh + 12, width - 112, height - lh - 28)
+  for (const l of sl.links) {
+    ctx.fillStyle = l.color
+    ctx.globalAlpha = 0.25
+    sankeyLinkPath(ctx, { ...l, sy: l.ty * 0 + l.y1 - l.width / 2, ty: l.y2 - l.width / 2 })
+    ctx.fill()
+    ctx.globalAlpha = 1
+  }
+  for (const n of sl.nodes) {
+    ctx.fillStyle = n.color
+    ctx.fillRect(n.x, n.y, n.width, n.height)
+    ctx.fillStyle = theme.text
+    ctx.font = `${theme.fontSize - 1}px ${theme.fontFamily}`
+    if (n.column === 0) {
+      ctx.textAlign = 'right'
+      ctx.fillText(n.name, n.x - 6, n.y + Math.min(n.height / 2, 8))
+    } else {
+      ctx.textAlign = 'left'
+      ctx.fillText(n.name, n.x + n.width + 6, n.y + Math.min(n.height / 2, 8))
+    }
+  }
+  void state
 }
 
 function roundRect(ctx: Ctx2D, x: number, y: number, w: number, h: number, r: number): void {
@@ -334,7 +992,7 @@ export interface VizTooltipModel {
 
 export function tooltipModel(
   model: VizModel,
-  kind: 'cartesian' | 'pie',
+  kind: ChartLayout['kind'],
   seriesIndex: number,
   dataIndex: number,
 ): VizTooltipModel | null {
@@ -355,12 +1013,95 @@ export function tooltipModel(
       ],
     }
   }
+  if (kind === 'funnel') {
+    const s = model.series.find((it) => it.type === 'funnel')
+    const item = s?.funnel[dataIndex]
+    if (!s || !item) return null
+    const total = s.funnel.reduce((sum, f) => sum + Math.max(0, f.value), 0)
+    const percent = total > 0 ? ((item.value / total) * 100).toFixed(1) : '0'
+    return {
+      title: item.name,
+      rows: [{ color: model.palette[dataIndex % model.palette.length] ?? '#1677ff', name: s.name, value: `${formatValue(item.value)} (${percent}%)` }],
+    }
+  }
+  if (kind === 'heatmap') {
+    const s = model.series.find((it) => it.type === 'heatmap')
+    const cell = s?.heatmap[dataIndex]
+    if (!s || !cell) return null
+    const xl = model.xAxis.data[cell.x] ?? String(cell.x)
+    const yl = model.yAxis.data[cell.y] ?? String(cell.y)
+    return { title: `${xl} · ${yl}`, rows: [{ color: model.palette[0] ?? '#1677ff', name: s.name, value: formatValue(cell.value) }] }
+  }
+  if (kind === 'candlestick') {
+    const s = model.series.find((it) => it.type === 'candlestick')
+    const c = s?.candles[dataIndex]
+    if (!s || !c) return null
+    return {
+      title: model.xAxis.data[dataIndex] ?? String(dataIndex + 1),
+      rows: [
+        { color: s.color ?? '#f5222d', name: '开', value: formatValue(c.open) },
+        { color: s.color ?? '#f5222d', name: '收', value: formatValue(c.close) },
+        { color: s.color ?? '#f5222d', name: '低', value: formatValue(c.low) },
+        { color: s.color ?? '#f5222d', name: '高', value: formatValue(c.high) },
+      ],
+    }
+  }
+  if (kind === 'boxplot') {
+    const s = model.series.find((it) => it.type === 'boxplot')
+    const b = s?.boxes[dataIndex]
+    if (!s || !b) return null
+    return {
+      title: model.xAxis.data[dataIndex] ?? String(dataIndex + 1),
+      rows: [
+        { color: model.palette[0] ?? '#1677ff', name: 'min', value: formatValue(b.min) },
+        { color: model.palette[0] ?? '#1677ff', name: 'Q1', value: formatValue(b.q1) },
+        { color: model.palette[0] ?? '#1677ff', name: '中位', value: formatValue(b.median) },
+        { color: model.palette[0] ?? '#1677ff', name: 'Q3', value: formatValue(b.q3) },
+        { color: model.palette[0] ?? '#1677ff', name: 'max', value: formatValue(b.max) },
+      ],
+    }
+  }
+  if (kind === 'graph') {
+    const s = model.series.find((it) => it.type === 'graph')
+    const n = s?.graphNodes[dataIndex]
+    if (!s || !n) return null
+    return { title: n.name, rows: [{ color: model.palette[dataIndex % model.palette.length] ?? '#1677ff', name: '值', value: formatValue(n.value) }] }
+  }
+  if (kind === 'treemap') {
+    const s = model.series.find((it) => it.type === 'treemap')
+    const flat: Array<{ name: string; value: number }> = []
+    const walk = (nodes: Array<{ name: string; value: number; children: Array<{ name: string; value: number; children: unknown[] }> }>): void => {
+      for (const n of nodes) {
+        if (n.children.length > 0) walk(n.children as never)
+        else flat.push({ name: n.name, value: n.value })
+      }
+    }
+    if (s) walk(s.treemap as never)
+    const item = flat[dataIndex]
+    if (!item) return null
+    return { title: item.name, rows: [{ color: model.palette[dataIndex % model.palette.length] ?? '#1677ff', name: s?.name ?? '值', value: formatValue(item.value) }] }
+  }
+  if (kind === 'radar') {
+    const s = model.series.find((it) => it.type === 'radar')
+    const row = s?.radarData[dataIndex]
+    if (!s || !row) return null
+    return {
+      title: row.name,
+      rows: model.radar.indicators.map((ind, i) => ({
+        color: model.palette[i % model.palette.length] ?? '#1677ff',
+        name: ind.name,
+        value: formatValue(row.values[i] ?? 0),
+      })),
+    }
+  }
+  if (kind === 'gauge' || kind === 'sankey' || kind === 'tree') {
+    return null
+  }
   const title = model.xAxis.data[dataIndex] ?? ''
   const rows: VizTooltipModel['rows'] = []
   model.series.forEach((s, i) => {
     if (s.type === 'pie') return
     if (seriesIndex !== i && seriesIndex != null) {
-      // axis 触发：该列所有系列都列出来；散点只列命中的系列
       if (s.type === 'scatter') return
     }
     const raw = s.type === 'scatter' ? s.points[dataIndex]?.y : s.values[dataIndex]

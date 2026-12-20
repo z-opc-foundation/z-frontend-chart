@@ -62,6 +62,34 @@ function roundToStep(value: number, step: number): number {
   return Math.round(value * factor) / factor
 }
 
+/** 对数轴刻度：按 base 的整数幂给刻度，range 必须为正（非正值被夹到基数幂下限）。 */
+export function logScale(rawMin: number, rawMax: number, base = 10): NiceScale {
+  const b = base > 1 ? base : 10
+  let lo = Number.isFinite(rawMin) && rawMin > 0 ? rawMin : 1
+  let hi = Number.isFinite(rawMax) && rawMax > 0 ? rawMax : lo * b
+  if (lo > hi) {
+    const t = lo
+    lo = hi
+    hi = t
+  }
+  if (lo === hi) hi = lo * b
+  const minExp = Math.floor(Math.log(lo) / Math.log(b))
+  const maxExp = Math.ceil(Math.log(hi) / Math.log(b))
+  const ticks: number[] = []
+  // 指数跨度过大时抽稀，最多约 8 个刻度
+  const span = maxExp - minExp
+  const stepExp = Math.max(1, Math.ceil(span / 7))
+  for (let e = minExp; e <= maxExp; e += stepExp) {
+    ticks.push(Math.pow(b, e))
+  }
+  const last = ticks[ticks.length - 1] ?? b
+  if (last < hi) ticks.push(Math.pow(b, maxExp))
+  const min = ticks[0] ?? 1
+  const max = ticks[ticks.length - 1] ?? b
+  const step = ticks.length > 1 ? (ticks[1] ?? b) - min : b - 1
+  return { min, max, step, ticks: ticks.map((t) => Number(t.toPrecision(12))) }
+}
+
 /** 坐标值 → 像素（线性比例，y 轴向上翻转由调用方传 reverse=true）。 */
 export function linearMap(
   value: number,

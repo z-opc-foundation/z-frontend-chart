@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatTick, formatValue, linearMap, niceScale } from './scale'
+import { formatTick, formatValue, linearMap, logScale, niceScale } from './scale'
 
 describe('niceStep / niceScale', () => {
   it('1/2/2.5/5×10^n 整步长且覆盖原始范围', () => {
@@ -46,6 +46,18 @@ describe('linearMap', () => {
 
   it('退化域取中点', () => {
     expect(linearMap(3, 5, 5, 0, 10)).toBe(5)
+  })
+})
+
+describe('logScale', () => {
+  it('10 的整数幂刻度覆盖范围，非法/非正输入夹到正区间', () => {
+    const s = logScale(1, 1000, 10)
+    expect(s.ticks).toEqual([1, 10, 100, 1000])
+    expect(s.min).toBe(1)
+    expect(s.max).toBe(1000)
+    const neg = logScale(-5, 0, 10)
+    expect(neg.min).toBeGreaterThan(0)
+    expect(neg.ticks.length).toBeGreaterThan(1)
   })
 })
 

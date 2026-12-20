@@ -8,7 +8,7 @@
 
 | 入口 | 给谁 | 出口 | peer |
 |------|------|------|------|
-| `@yuku123/z-frontend-chart` | 纯引擎 / 数据层 | `niceScale` / `niceStep` / `linearMap` / `formatTick` / `formatValue`、`normalizeOption`、`layoutChart` / `pieLayout` / `arcPath`、`hitTestCartesian` / `hitTestPie`、`paint` / `tooltipModel` / `DEFAULT_VIZ_THEME`、`DEFAULT_PALETTE`、`ChartOption` / `WidgetOption` 类型 | **无**（纯 TS，零框架依赖） |
+| `@yuku123/z-frontend-chart` | 纯引擎 / 数据层 | `niceScale` / `niceStep` / `logScale` / `linearMap` / `formatTick` / `formatValue`、`normalizeOption`、`layoutChart` / `chartKindOf` / `pieLayout` / `arcPath`、`hitTestCartesian` / `hitTestPie`、特殊图布局（`radarLayout` / `gaugeLayout` / `funnelLayout` / `heatmapLayout` / `candlestickLayout` / `boxplotLayout` / `graphLayout` / `treeLayout` / `treemapLayout` / `sankeyLayout`）、`paint` / `tooltipModel` / `DEFAULT_VIZ_THEME`、`DEFAULT_PALETTE`、`ChartOption` / `WidgetOption` 类型 | **无**（纯 TS，零框架依赖） |
 | `@yuku123/z-frontend-chart/react` | React 页面 | `VizChart`（Canvas 组件）、`VizChartWidget`（渲染仓部件同形）、`ChartShell` | `react` `react-dom` |
 | `@yuku123/z-frontend-chart/echarts` | ECharts 兼容路径（渲染仓 `UniversalRenderer` / 报表页面） | `ChartWidget`、`EChartsChart`、`useChart`、`buildChartOption` / `stripRenderMeta` / `isRenderMetaKey` / `DEFAULT_PALETTE` | `react` `react-dom`，`echarts` 可选（`useChart` 懒 `import('echarts')`） |
 
@@ -34,10 +34,11 @@ z-frontend-chart/
 │   ├── index.ts              # 根入口：纯引擎 barrel（零 React）
 │   ├── contract.ts           # ChartOption / ChartSeriesOption / WidgetOption 宽松契约
 │   ├── engine/               # 自研 Canvas 2D 引擎（零框架）
-│   │   ├── scale.ts          # nice tick（1/2/2.5/5×10^n）、线性映射、万/亿刻度压缩、千分位
-│   │   ├── model.ts          # ECharts 宽松 option → 归一模型（折线/柱/饼/散点/堆叠）
-│   │   ├── layout.ts         # 纯函数像素布局（直角/环形）+ 命中测试
-│   │   ├── paint.ts          # Canvas 2D 绘制 + tooltip 模型
+│   │   ├── scale.ts          # nice tick（1/2/2.5/5×10^n）、对数轴、线性映射、万/亿刻度压缩、千分位
+│   │   ├── model.ts          # ECharts 宽松 option → 归一模型（14 类 series、双轴、标记线/点、dataZoom）
+│   │   ├── layout.ts         # 纯函数像素布局（直角/横向/双轴/环形/玫瑰）+ 命中测试 + 图块分派
+│   │   ├── specialLayouts.ts # 特殊图纯几何：雷达/仪表盘/漏斗/热力/K 线/箱线/关系/树/矩形树/桑基
+│   │   ├── paint.ts          # Canvas 2D 绘制（19 种图型）+ tooltip 模型
 │   │   └── palette.ts        # 默认 8 色调色板（与 antd 主色对齐）
 │   ├── react/
 │   │   ├── VizChart.tsx      # React 组件（ResizeObserver / DPR / DOM tooltip / 无 2D 降级）
@@ -57,7 +58,7 @@ z-frontend-chart/
 
 ```bash
 npm install --legacy-peer-deps   # npm 10 arborist 对可选 peer 有缺陷，首次装依赖建议带此参数
-npm test                         # vitest run（43 用例：scale / model / layout / VizChart / option）
+npm test                         # vitest run（82 用例：scale / model / layout / specialLayouts / paint / VizChart / option）
 npm run typecheck
 npm run build                    # dist/index.js + dist/react.js + dist/echarts.js + .d.ts
 npm run dev                      # playground, http://127.0.0.1:5400
@@ -68,11 +69,11 @@ npm run dev                      # playground, http://127.0.0.1:5400
 ```bash
 npm publish --registry=https://registry.npmjs.org/   # publishConfig 已固定 npmjs；NPM_TOKEN 取自 z-opc-foundation-lead/.env
 # tarball 验证：
-curl -s -o /dev/null -w "%{http_code}\n" https://registry.npmjs.org/@yuku123/z-frontend-chart/-/z-frontend-chart-0.1.0.tgz
+curl -s -o /dev/null -w "%{http_code}\n" https://registry.npmjs.org/@yuku123/z-frontend-chart/-/z-frontend-chart-0.2.0.tgz
 ```
 
 ## 边界
 
-- 自研引擎支持折线 / 柱 / 饼（环形）/ 散点，堆叠、平滑、面积、自定义配色、tooltip、命中测试；不做 3D、地图、关系图。
+- 自研引擎支持 19 种图型：直角坐标（折线 / 柱 / 横向柱 / 散点，堆叠、平滑、面积、双 y 轴、对数轴、标记线/点、dataZoom）、饼/环形/玫瑰、雷达、仪表盘、漏斗、热力、K 线、箱线、关系（circular/force/none）、树（TB/LR）、矩形树、桑基；自定义配色与 DOM tooltip，不做 3D、地图、地理坐标系。
 - `echarts` 只是 `./echarts` 路径的可选 peer；只用 `./react` 的消费方无需安装 echarts。
 - 本包不含业务语义，只吃宽松 `ChartOption`（视觉决策由前端定，元信息 `_` 前缀键统一剥离）。

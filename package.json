@@ -1,8 +1,8 @@
 {
   "name": "@yuku123/z-frontend-chart",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
-  "description": "平台共享图表包：自研零依赖 Canvas 2D 图表引擎（VizChart）+ ECharts 适配层 + 宽松 ChartOption 契约，从 z-frontend-render 独立成包",
+  "description": "平台共享图表包：自研零依赖 Canvas 2D 图表引擎（VizChart，19 种图型）+ ECharts 适配层 + 宽松 ChartOption 契约，从 z-frontend-render 独立成包",
   "main": "dist/index.js",
   "module": "dist/index.js",
   "types": "dist/index.d.ts",

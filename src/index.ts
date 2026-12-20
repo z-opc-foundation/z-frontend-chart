@@ -10,12 +10,38 @@
  */
 
 // —— 纯引擎（无框架依赖）——
-export { niceScale, niceStep, linearMap, formatTick, formatValue } from './engine/scale'
+export { niceScale, niceStep, logScale, linearMap, formatTick, formatValue } from './engine/scale'
 export type { NiceScale } from './engine/scale'
-export { normalizeOption, seriesColor, pieSliceColor, pieSeries } from './engine/model'
-export type { VizModel, VizSeries, VizSeriesPoint, VizAxis } from './engine/model'
+export { normalizeOption, seriesColor, pieSliceColor, pieSeries, firstSeriesOfType } from './engine/model'
+export type {
+  VizModel,
+  VizSeries,
+  VizSeriesPoint,
+  VizSeriesType,
+  VizAxis,
+  VizAxisType,
+  VizSlice,
+  VizRadarValue,
+  VizHeatPoint,
+  VizCandle,
+  VizBox,
+  VizGraphNode,
+  VizGraphLink,
+  VizTreeNode,
+  VizTreemapNode,
+  VizSankeyNode,
+  VizSankeyLink,
+  VizGauge,
+  VizRadarIndicator,
+  VizRadarConfig,
+  VizVisualMap,
+  VizMarkLine,
+  VizMarkPoint,
+  VizMarkPointType,
+} from './engine/model'
 export {
   layoutChart,
+  chartKindOf,
   legendHeight,
   pieLayout,
   arcPath,
@@ -28,12 +54,50 @@ export type {
   CartBar,
   CartPoint,
   CartSeriesLayout,
+  CartMarkLineLayout,
+  CartMarkPointLayout,
   PieLayout,
   PieSliceLayout,
   PlotRect,
   HitResult,
   LayoutSize,
+  SpecialKind,
 } from './engine/layout'
+export {
+  radarLayout,
+  gaugeLayout,
+  funnelLayout,
+  heatmapLayout,
+  interpolateColor,
+  candlestickLayout,
+  boxplotLayout,
+  graphLayout,
+  treeLayout,
+  treemapLayout,
+  sankeyLayout,
+  primarySeriesType,
+} from './engine/specialLayouts'
+export type {
+  Pt,
+  RadarLayout,
+  GaugeLayout,
+  FunnelLayout,
+  FunnelSliceLayout,
+  HeatmapLayout,
+  CandlestickLayout,
+  BoxplotLayout,
+  GraphLayout,
+  GraphNodeLayout,
+  GraphLinkLayout,
+  TreeLayout,
+  TreeLayoutNode,
+  TreeLinkLayout,
+  TreemapLayout,
+  TreemapRect,
+  SankeyLayout,
+  SankeyNodeLayout,
+  SankeyLinkLayout,
+} from './engine/specialLayouts'
 export { paint, DEFAULT_VIZ_THEME, tooltipModel } from './engine/paint'
 export type { VizTheme, PaintState, VizTooltipModel } from './engine/paint'
 export { DEFAULT_PALETTE } from './engine/palette'
