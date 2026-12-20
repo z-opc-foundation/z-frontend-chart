@@ -3,7 +3,7 @@ import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react'
 import type { ChartOption } from '../contract'
 import { normalizeOption, type VizModel } from '../engine/model'
 import { hitTestCartesian, hitTestPie, layoutChart, type ChartLayout } from '../engine/layout'
-import { funnelLayout, heatmapLayout, radarLayout, treemapLayout } from '../engine/specialLayouts'
+import { boxplotLayout, candlestickLayout, funnelLayout, gaugeLayout, graphLayout, heatmapLayout, radarLayout, sankeyLayout, treemapLayout, treeLayout } from '../engine/specialLayouts'
 import { DEFAULT_VIZ_THEME, paint, tooltipModel, type VizTheme, type VizTooltipModel } from '../engine/paint'
 
 export interface VizChartProps {
@@ -160,6 +160,39 @@ export function VizChart({
       const idx = tm.rects.findIndex((r) => px >= r.x && px <= r.x + r.width && py >= r.y && py <= r.y + r.height)
       return idx >= 0 ? { hit: { kind: 'treemap' as const, seriesIndex: 0, dataIndex: idx, x: px, y: py }, px, py } : null
     }
+    if (layout.kind === 'candlestick') {
+      const cl = candlestickLayout(model, 56, lh + 8, Math.max(60, size.width - 74), Math.max(50, size.height - lh - 18))
+      const c = cl.candles.find((k) => Math.abs(px - k.x) <= cl.band / 2 && py >= Math.min(k.yHigh, k.yLow) && py <= Math.max(k.yHigh, k.yLow))
+      return c ? { hit: { kind: 'candlestick' as const, seriesIndex: 0, dataIndex: c.index, x: c.x, y: c.yHigh }, px, py } : null
+    }
+    if (layout.kind === 'boxplot') {
+      const bl = boxplotLayout(model, 56, lh + 8, Math.max(60, size.width - 74), Math.max(50, size.height - lh - 18))
+      const b = bl.boxes.find((k) => Math.abs(px - k.x) <= bl.band / 2 && py >= k.yMax && py <= k.yMin)
+      return b ? { hit: { kind: 'boxplot' as const, seriesIndex: 0, dataIndex: b.index, x: b.x, y: b.yMedian }, px, py } : null
+    }
+    if (layout.kind === 'gauge') {
+      const cx = size.width / 2
+      const cy = lh + (size.height - lh) * 0.56
+      const radius = Math.max(20, Math.min((size.width - 40) / 2, (size.height - lh - 20) / 2))
+      const g = gaugeLayout(model, cx, cy, radius)
+      const dist = Math.hypot(px - cx, py - cy)
+      return dist <= radius + 6 ? { hit: { kind: 'gauge' as const, seriesIndex: 0, dataIndex: 0, x: g.pointer.x, y: g.pointer.y }, px, py } : null
+    }
+    if (layout.kind === 'graph') {
+      const gl = graphLayout(model, 20, lh + 10, Math.max(10, size.width - 40), Math.max(10, size.height - lh - 20))
+      const idx = gl.nodes.findIndex((n) => Math.hypot(px - n.x, py - n.y) <= n.r + 4)
+      return idx >= 0 ? { hit: { kind: 'graph' as const, seriesIndex: 0, dataIndex: idx, x: gl.nodes[idx]!.x, y: gl.nodes[idx]!.y }, px, py } : null
+    }
+    if (layout.kind === 'tree') {
+      const tl = treeLayout(model, 30, lh + 16, Math.max(10, size.width - 60), Math.max(10, size.height - lh - 32))
+      const idx = tl.nodes.findIndex((n) => Math.hypot(px - n.x, py - n.y) <= 14)
+      return idx >= 0 ? { hit: { kind: 'tree' as const, seriesIndex: 0, dataIndex: idx, x: tl.nodes[idx]!.x, y: tl.nodes[idx]!.y }, px, py } : null
+    }
+    if (layout.kind === 'sankey') {
+      const sl = sankeyLayout(model, 56, lh + 12, Math.max(10, size.width - 112), Math.max(10, size.height - lh - 28))
+      const idx = sl.nodes.findIndex((n) => px >= n.x && px <= n.x + n.width && py >= n.y && py <= n.y + n.height)
+      return idx >= 0 ? { hit: { kind: 'sankey' as const, seriesIndex: 0, dataIndex: idx, x: px, y: py }, px, py } : null
+    }
     return null
   }
 
@@ -209,9 +242,24 @@ export function VizChart({
       name = `${model.xAxis.data[c?.x ?? 0] ?? ''} · ${model.yAxis.data[c?.y ?? 0] ?? ''}`
       value = c?.value ?? 0
     } else if (kind === 'graph') {
-      const n = model.series.find((s) => s.type === 'graph')?.graphNodes[hover.dataIndex]
-      name = n?.name ?? ''
-      value = n?.value ?? 0
+      const nd = model.series.find((it) => it.type === 'graph')?.graphNodes[hover.dataIndex]
+      name = nd?.name ?? ''
+      value = nd?.value ?? 0
+    } else if (kind === 'tree') {
+      const root = model.series.find((it) => it.type === 'tree')?.tree
+      const flat: Array<{ name: string; value: number }> = []
+      const walkTree = (node: { name: string; value: number; children: Array<{ name: string; value: number; children: unknown[] }> }): void => {
+        flat.push({ name: node.name, value: node.value })
+        for (const c of node.children) walkTree(c as never)
+      }
+      if (root) walkTree(root as never)
+      const nd = flat[hover.dataIndex]
+      name = nd?.name ?? ''
+      value = nd?.value ?? 0
+    } else if (kind === 'sankey') {
+      const nd = model.series.find((it) => it.type === 'sankey')?.sankeyNodes[hover.dataIndex]
+      name = nd?.name ?? ''
+      value = 0
     } else if (kind === 'treemap') {
       const s = model.series.find((it) => it.type === 'treemap')
       const flat: Array<{ name: string; value: number }> = []

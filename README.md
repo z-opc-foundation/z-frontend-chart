@@ -69,7 +69,7 @@ npm run dev                      # playground, http://127.0.0.1:5400
 ```bash
 npm publish --registry=https://registry.npmjs.org/   # publishConfig 已固定 npmjs；NPM_TOKEN 取自 z-opc-foundation-lead/.env
 # tarball 验证：
-curl -s -o /dev/null -w "%{http_code}\n" https://registry.npmjs.org/@yuku123/z-frontend-chart/-/z-frontend-chart-0.2.0.tgz
+curl -s -o /dev/null -w "%{http_code}\n" https://registry.npmjs.org/@yuku123/z-frontend-chart/-/z-frontend-chart-0.2.1.tgz
 ```
 
 ## 边界
